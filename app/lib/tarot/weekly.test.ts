@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAROT_CARDS } from "~/data/cards";
 import { createWeeklyStore } from "./weekly.server";
 
@@ -15,7 +15,14 @@ function completion(content: unknown) {
 }
 
 describe("weekly card cache", () => {
+  const events: Record<string, unknown>[] = [];
+  beforeEach(() => {
+    events.length = 0;
+    vi.spyOn(console, "info").mockImplementation((line) => events.push(JSON.parse(line)));
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -34,6 +41,11 @@ describe("weekly card cache", () => {
     const freshStore = createWeeklyStore(db);
     expect(await freshStore(card, true, sunday)).toEqual(generated);
     expect(api).toHaveBeenCalledTimes(1);
+    expect(events.map(event => event.outcome)).toEqual([
+      "page_only", "openai_started", "shared_request", "openai_succeeded", "cache_hit",
+    ]);
+    expect(events[3]).toMatchObject({ attempt_id: events[1].attempt_id, status: 200, key_present: true });
+    expect(JSON.stringify(events)).not.toContain(generated.upright.general);
     await freshStore(TAROT_CARDS[2], true, sunday);
     await freshStore(card, true, new Date("2026-01-05T00:00:00Z"));
     expect(api).toHaveBeenCalledTimes(3);
@@ -49,8 +61,25 @@ describe("weekly card cache", () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     expect(await read(card, true)).toEqual(card.interpretations);
     vi.stubEnv("OPENAI_API_KEY", "test");
-    await expect(read(card, true)).rejects.toThrow("Incomplete");
+    await expect(read(card, true)).rejects.toThrow("invalid_reading");
+    expect(events[0]).toMatchObject({ outcome: "missing_key", key_present: false });
+    expect(events[2]).toMatchObject({ outcome: "openai_failed", reason: "invalid_reading" });
     expect(await read(card, true)).toEqual(generated);
+    db.close();
+  });
+
+  it("logs provider diagnostics without exposing credentials or response messages", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "secret-test-value");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      error: { code: "insufficient_quota", message: "private response" },
+    }, { status: 429 })));
+    const db = new DatabaseSync(":memory:");
+    await expect(createWeeklyStore(db)(card, true)).rejects.toThrow("http_error");
+    expect(events[1]).toMatchObject({
+      outcome: "openai_failed", status: 429, error_code: "insufficient_quota",
+      duration_ms: expect.any(Number), attempt_id: expect.any(String),
+    });
+    expect(JSON.stringify(events)).not.toMatch(/secret-test-value|private response/);
     db.close();
   });
 });

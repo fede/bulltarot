@@ -19,7 +19,23 @@ const focusSchema = {
   },
 };
 
-async function generate(card: TarotCardContent, week: string, key: string) {
+function logReading(card: TarotCardContent, week: string, onReveal: boolean, outcome: string,
+  details: Record<string, string | number | undefined> = {}) {
+  console.info(JSON.stringify({
+    service: "bulltarot", event: "bulltarot_weekly", outcome,
+    card_id: card.id, week, trigger: onReveal ? "reveal" : "page",
+    key_present: Boolean(process.env.OPENAI_API_KEY?.trim()), ...details,
+  }));
+}
+
+type Attempt = {
+  attempt_id: string;
+  model: string;
+  status?: number;
+  error_code?: string;
+};
+
+async function generate(card: TarotCardContent, week: string, key: string, attempt: Attempt) {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -28,7 +44,7 @@ async function generate(card: TarotCardContent, week: string, key: string) {
     },
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+      model: attempt.model,
       messages: [{
         role: "user",
         content: `Write fresh BullTarot readings for ${card.name} for the week starting ${week}.
@@ -59,7 +75,16 @@ async function generate(card: TarotCardContent, week: string, key: string) {
       },
     }),
   });
-  if (!response.ok) throw new Error(`OpenAI returned ${response.status}`);
+  attempt.status = response.status;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code;
+    if (["invalid_api_key", "insufficient_quota", "rate_limit_exceeded", "model_not_found",
+      "unsupported_parameter", "invalid_json_schema", "context_length_exceeded"].includes(code)) {
+      attempt.error_code = code;
+    }
+    throw new Error(`OpenAI returned ${response.status}`);
+  }
   const choice = (await response.json()).choices?.[0];
   if (choice?.finish_reason !== "stop" || !choice.message?.content) {
     throw new Error("Missing OpenAI reading");
@@ -102,16 +127,36 @@ export function createWeeklyStore(db: DatabaseSync) {
 
   return async (card: TarotCardContent, onReveal: boolean, now = new Date()) => {
     const week = weekStart(now);
+    const log = logReading.bind(null, card, week, onReveal);
     const cached = read(card.id, week);
-    const key = process.env.OPENAI_API_KEY;
-    if (cached || !onReveal || !key) return cached ?? card.interpretations;
+    const key = process.env.OPENAI_API_KEY?.trim();
+    if (cached || !onReveal || !key) {
+      log(cached ? "cache_hit" : !onReveal ? "page_only" : "missing_key");
+      return cached ?? card.interpretations;
+    }
 
     const id = `${card.id}:${week}`;
     const existing = pending.get(id);
-    if (existing) return existing;
+    if (existing) {
+      log("shared_request");
+      return existing;
+    }
 
-    const request = generate(card, week, key)
+    const attempt: Attempt = {
+      attempt_id: crypto.randomUUID(), model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+    };
+    const start = Date.now();
+    log("openai_started", attempt);
+    const request = generate(card, week, key, attempt)
+      .catch((error) => {
+        const reason = error?.name === "TimeoutError" ? "timeout"
+          : !attempt.status ? "network_error"
+          : attempt.status >= 400 ? "http_error" : "invalid_reading";
+        log("openai_failed", { ...attempt, reason, duration_ms: Date.now() - start });
+        throw new GenerationFailure(`OpenAI generation failed: ${reason}`, { cause: error });
+      })
       .then((result) => {
+        log("openai_succeeded", { ...attempt, duration_ms: Date.now() - start });
         insert.run(card.id, week, JSON.stringify(result));
         return read(card.id, week)!;
       })
@@ -132,6 +177,8 @@ function openDatabase() {
   }
 }
 
+class GenerationFailure extends Error {}
+
 let database: ReturnType<typeof openDatabase> | undefined;
 
 export function checkDatabase() {
@@ -144,7 +191,9 @@ export async function weeklyMeanings(card: TarotCardContent, onReveal: boolean) 
     database ??= openDatabase();
     return await database.store(card, onReveal);
   } catch (error) {
-    console.error("Weekly reading unavailable for card", card.id, error);
+    if (!(error instanceof GenerationFailure)) {
+      logReading(card, weekStart(new Date()), onReveal, "database_error");
+    }
     return card.interpretations;
   }
 }
