@@ -30,7 +30,7 @@ This was just done for fun to test a fully AI developed web including the art an
   - Full deck (78 cards)
 - Randomized draw + random orientation (upright/reversed)
 - Position-aware, focus-aware meaning resolution per drawn card
-- Weekly meanings for each revealed card
+- Weekly meanings prefetched for each dealt card
 - Asset fallback handling if a card image is missing
 
 ## Tech stack
@@ -48,12 +48,17 @@ Copy `.env.example` to `.env` and set `OPENAI_API_KEY` on the server.
 `OPENAI_MODEL` must support structured outputs. For `npm run start` outside
 Docker, export the variables in the server environment.
 
-Revealing a card (including via Reveal All) checks SQLite for
+Dealing a spread checks SQLite in parallel for each face-down card using
 the card ID and current Monday's UTC date. The first miss generates all six
-focus/orientation combinations in one OpenAI request. Concurrent reveals
+focus/orientation combinations in one OpenAI request. Concurrent draws
 share the request within the server process. Direct card links use cached
 content without triggering generation. Missing credentials or failures
-use the built-in meanings without caching them, so later reveals can retry.
+use the built-in meanings without caching them, so later draws can retry.
+
+The server calculates the week's tropical planetary signs, retrogrades,
+close aspects, Moon phases and eclipses with Astronomy Engine. It derives
+the Chinese zodiac year from the lunar calendar. The prompt ties each
+reading to the current week's events without needing a birth chart.
 
 Use the Node server for weekly readings. GitHub Pages only serves static assets
 and cannot run the API or persist the database.

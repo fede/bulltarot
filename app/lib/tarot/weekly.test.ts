@@ -27,7 +27,7 @@ describe("weekly card cache", () => {
     vi.unstubAllGlobals();
   });
 
-  it("only generates on reveal, shares concurrent misses and reuses SQLite across the year boundary", async () => {
+  it("only generates on deal, shares concurrent misses and reuses SQLite across the year boundary", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test");
     const api = vi.fn(async () => completion(generated));
     vi.stubGlobal("fetch", api);
@@ -49,6 +49,22 @@ describe("weekly card cache", () => {
     await freshStore(TAROT_CARDS[2], true, sunday);
     await freshStore(card, true, new Date("2026-01-05T00:00:00Z"));
     expect(api).toHaveBeenCalledTimes(3);
+    db.close();
+  });
+
+  it("grounds the prompt in the week's lunar events and Chinese New Year transition", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test");
+    const api = vi.fn(async (_url: string, _init: RequestInit) => completion(generated));
+    vi.stubGlobal("fetch", api);
+    const db = new DatabaseSync(":memory:");
+    await createWeeklyStore(db)(card, true, new Date("2026-02-20T12:00:00Z"));
+    const prompt = JSON.parse(String(api.mock.calls[0][1].body)).messages[0].content;
+    expect(prompt).toContain("February 16, 2026: Year of the Wood Snake");
+    expect(prompt).toContain("February 17, 2026: Year of the Fire Horse");
+    expect(prompt).toContain("Exact new moon in Aquarius: 2026-02-17");
+    expect(prompt).toContain("annular solar eclipse: 2026-02-17");
+    expect(prompt).toContain("Jupiter in Cancer retrograde");
+    expect(prompt).not.toContain("February 23");
     db.close();
   });
 

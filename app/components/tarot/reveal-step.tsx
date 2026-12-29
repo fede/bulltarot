@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { pointRadial, range, scaleLinear } from "d3";
 import { useFetcher } from "react-router";
 import { Dial } from "./dial";
@@ -7,18 +7,21 @@ import type { TarotSessionCard } from "~/hooks/use-tarot-session";
 import { getCardBackPath, getImagePath } from "~/lib/tarot/content";
 import type { CardInterpretations } from "~/lib/tarot/types";
 
-function WeeklyMeaning({ card }: { card: TarotSessionCard }) {
+function DealtReading({ card, onReady }: {
+  card: TarotSessionCard;
+  onReady: (id: number, meaning: string) => void;
+}) {
   const { load, data } = useFetcher<CardInterpretations>();
 
   useEffect(() => {
     void load(`/api/cards/${card.cardId}/weekly`);
   }, [card.cardId, load]);
 
-  return (
-    <p className="tarot-card-meaning" aria-live="polite">
-      {data ? data[card.orientation][card.focus] : "Sniffing out this week’s reading…"}
-    </p>
-  );
+  useEffect(() => {
+    if (data) onReady(card.cardId, data[card.orientation][card.focus]);
+  }, [card, data, onReady]);
+
+  return null;
 }
 
 type RevealStepProps = Readonly<{
@@ -48,6 +51,10 @@ export function RevealStep({
   title,
 }: RevealStepProps) {
   const [missingFrontIds, setMissingFrontIds] = useState<number[]>([]);
+  const [meanings, setMeanings] = useState<Record<number, string>>({});
+  const onReady = useCallback((id: number, meaning: string) => {
+    setMeanings(previous => ({ ...previous, [id]: meaning }));
+  }, []);
   const offset = scaleLinear([0, cards.length - 1], [-1, 1]);
 
   const flagMissingFront = (cardId: number): void => {
@@ -65,7 +72,9 @@ export function RevealStep({
         className={`tarot-table-grid tarot-table-grid-${Math.min(cards.length, 10)}`}
       >
         {cards.map((card, index) => {
-          const revealed = revealedCards[index] ?? false;
+          const meaning = meanings[card.cardId];
+          const revealed = revealedCards[index] && !!meaning;
+          const pending = revealedCards[index] && !meaning;
           const frontMissing = missingFrontIds.includes(card.cardId);
 
           return (
@@ -78,15 +87,17 @@ export function RevealStep({
                 "--delay": `${index * 65}ms`,
               } as CSSProperties}
             >
+              <DealtReading card={card} onReady={onReady} />
               <p className="tarot-position-label">{card.positionLabel}</p>
 
               <button
                 type="button"
+                aria-busy={!!pending}
                 className={`tarot-flip-card${revealed ? " is-revealed" : ""}`}
                 aria-label={
                   revealed
                     ? `${card.name}${card.orientation === "reversed" ? ", reversed" : ""}`
-                    : `Reveal card for ${card.positionLabel}`
+                    : pending ? `Preparing reading for ${card.positionLabel}` : `Reveal card for ${card.positionLabel}`
                 }
                 onClick={() => onRevealCard(index)}
               >
@@ -109,7 +120,7 @@ export function RevealStep({
                       <img
                         className={`tarot-card-image${card.orientation === "reversed" ? " is-reversed" : ""}`}
                         src={getImagePath(card.cardId)}
-                        alt={card.name}
+                        alt={revealed ? card.name : ""}
                         onError={() => flagMissingFront(card.cardId)}
                       />
                     )}
@@ -124,7 +135,7 @@ export function RevealStep({
                   {card.orientation === "reversed" ? (
                     <span className="tarot-reversed-badge">Reversed</span>
                   ) : null}
-                  <WeeklyMeaning card={card} />
+                  <p className="tarot-card-meaning">{meaning}</p>
                 </article>
               ) : null}
             </div>
@@ -137,7 +148,7 @@ export function RevealStep({
             Reveal All
           </button>
         ) : null}
-        {onShare ? (
+        {onShare && meanings[cards[0].cardId] ? (
           <button type="button" className="tarot-button" onClick={onShare}>
             Share
           </button>

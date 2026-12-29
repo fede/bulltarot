@@ -1,12 +1,12 @@
 import { transferableAbortController } from "node:util";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as tarotContent from "~/lib/tarot/content";
 import HomeRoute from "./home";
 
-const weekly = vi.fn(({ request }: { request: Request }) => {
+const weekly = vi.fn(async ({ request }: { request: Request }) => {
   expect(request.method).toBe("GET");
   const fields = { general: "Weekly insight", love: "Love", career: "Career" };
   return { upright: fields, reversed: fields };
@@ -25,22 +25,24 @@ describe("Home route", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("offers three choices and starts a three-card reading in one click", () => {
+  it("prefetches only the three dealt cards and keeps their meanings hidden", async () => {
     render(<Home />);
 
     expect(
       screen.getByRole("heading", { name: /Choose your reading/i }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button")).toHaveLength(3);
+    expect(weekly).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Past, present & future" }));
     expect(screen.getAllByRole("button", { name: /Reveal card for/ })).toHaveLength(3);
-    expect(weekly).not.toHaveBeenCalled();
+    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText("Weekly insight")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Shuffle & Draw" }),
     ).not.toBeInTheDocument();
   });
 
-  it("supports custom reading options", () => {
+  it("supports custom reading options", async () => {
     render(<Home />);
 
     fireEvent.click(screen.getByRole("button", { name: "Custom reading" }));
@@ -68,6 +70,28 @@ describe("Home route", () => {
     expect(
       screen.getByRole("button", { name: "New Reading" }),
     ).toBeInTheDocument();
+    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(3));
+  });
+
+  it("queues an early tap and flips once when the dealt reading arrives", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    weekly.mockImplementationOnce(async () => {
+      await pending;
+      const fields = { general: "Ready now", love: "Love", career: "Career" };
+      return { upright: fields, reversed: fields };
+    });
+    render(<Home />);
+    fireEvent.click(screen.getByRole("button", { name: "Draw one card" }));
+    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(1));
+    const card = screen.getByRole("button", { name: /Reveal card for Insight/ });
+    fireEvent.click(card);
+    expect(card).toHaveAttribute("aria-busy", "true");
+    expect(card).not.toHaveClass("is-revealed");
+    finish();
+    expect(await screen.findByText("Ready now")).toBeInTheDocument();
+    expect(card).toHaveClass("is-revealed");
+    expect(weekly).toHaveBeenCalledTimes(1);
   });
 
   it("reveals a single-card reading and can start a new reading", async () => {
@@ -102,6 +126,7 @@ describe("Home route", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Reveal card for Insight/i }),
     );
+    await screen.findByText("Weekly insight");
     const revealImage = screen
       .getAllByRole("img")
       .find(
@@ -116,7 +141,6 @@ describe("Home route", () => {
     fireEvent.error(revealImage);
 
     expect(screen.getByText("Image unavailable")).toBeInTheDocument();
-    await screen.findByText("Weekly insight");
   });
 
   it("keeps setup visible and shows deck content incomplete error when deck validation fails", () => {
@@ -158,9 +182,10 @@ describe("Home route", () => {
       screen.getByRole("region", { name: "Guided reveal" }),
     ).toBeInTheDocument();
 
-    expect(weekly).not.toHaveBeenCalled();
+    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(10));
     fireEvent.click(screen.getByRole("button", { name: "Reveal All" }));
     expect(await screen.findAllByText("Weekly insight")).toHaveLength(10);
+    expect(weekly).toHaveBeenCalledTimes(10);
     expect(
       screen.queryByRole("button", { name: "Reveal All" }),
     ).not.toBeInTheDocument();

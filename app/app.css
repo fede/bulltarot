@@ -244,6 +244,13 @@ dialog p { color: var(--muted); margin: 1rem 0; line-height: 1.7; }
   background: #112128;
 }
 .tarot-face-front { transform: rotateY(180deg); }
+.tarot-flip-card[aria-busy=true] .tarot-face-back {
+  outline: 2px solid var(--gold);
+  animation: gathering 1.2s ease-in-out infinite alternate;
+}
+@keyframes gathering {
+  to { box-shadow: 0 0 44px #ffd68aad; filter: brightness(1.35); }
+}
 .tarot-face::after {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(112deg, transparent 32%, #ffebbc5c, transparent 68%);

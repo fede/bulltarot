@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { TarotCardContent } from "./content";
 import type { CardInterpretations } from "./types";
+import { weeklySky } from "./sky.server";
 
 function weekStart(now: Date) {
   const monday = new Date(now);
@@ -19,11 +20,11 @@ const focusSchema = {
   },
 };
 
-function logReading(card: TarotCardContent, week: string, onReveal: boolean, outcome: string,
+function logReading(card: TarotCardContent, week: string, onDeal: boolean, outcome: string,
   details: Record<string, string | number | undefined> = {}) {
   console.info(JSON.stringify({
     service: "bulltarot", event: "bulltarot_weekly", outcome,
-    card_id: card.id, week, trigger: onReveal ? "reveal" : "page",
+    card_id: card.id, week, trigger: onDeal ? "deal" : "page",
     key_present: Boolean(process.env.OPENAI_API_KEY?.trim()), ...details,
   }));
 }
@@ -48,7 +49,14 @@ async function generate(card: TarotCardContent, week: string, key: string, attem
       messages: [{
         role: "user",
         content: `Write fresh BullTarot readings for ${card.name} for the week starting ${week}.
-          Give each orientation and focus a distinct, practical reflection in 1-2 short English sentences.
+          Give each orientation and focus a distinct, practical reflection in 2-3 short English sentences.
+          Use this week's sky and the time of month as the context for all six readings.
+          In EACH reading name one specific detail from the calendar below and connect it to the card's meaning
+          and the advice. Make it clear why this advice fits this week. Vary the details across the readings.
+          Treat the Chinese zodiac year as background, never the only time marker.
+          Don't list placements, invent transits, assume a personal birth chart, or refer to a particular day as today.
+          Calendar: tropical geocentric positions at noon UTC, then changes only. Moon shown daily.
+          ${weeklySky(week)}
           You are a bull terrier talking directly to your human. Speak in the first person as the dog in every reading.
           Think like a dog. Use something you notice, want, or do to give your human one concrete piece of advice.
           Let your loyalty, curiosity, and stubbornness come through. Keep the traditional card meaning and avoid predictions.
@@ -125,13 +133,13 @@ export function createWeeklyStore(db: DatabaseSync) {
     return row ? JSON.parse(String(row.interpretations)) : null;
   }
 
-  return async (card: TarotCardContent, onReveal: boolean, now = new Date()) => {
+  return async (card: TarotCardContent, onDeal: boolean, now = new Date()) => {
     const week = weekStart(now);
-    const log = logReading.bind(null, card, week, onReveal);
+    const log = logReading.bind(null, card, week, onDeal);
     const cached = read(card.id, week);
     const key = process.env.OPENAI_API_KEY?.trim();
-    if (cached || !onReveal || !key) {
-      log(cached ? "cache_hit" : !onReveal ? "page_only" : "missing_key");
+    if (cached || !onDeal || !key) {
+      log(cached ? "cache_hit" : !onDeal ? "page_only" : "missing_key");
       return cached ?? card.interpretations;
     }
 
@@ -186,13 +194,13 @@ export function checkDatabase() {
   database.db.prepare("SELECT 1 FROM weekly_cards LIMIT 1").get();
 }
 
-export async function weeklyMeanings(card: TarotCardContent, onReveal: boolean) {
+export async function weeklyMeanings(card: TarotCardContent, onDeal: boolean) {
   try {
     database ??= openDatabase();
-    return await database.store(card, onReveal);
+    return await database.store(card, onDeal);
   } catch (error) {
     if (!(error instanceof GenerationFailure)) {
-      logReading(card, weekStart(new Date()), onReveal, "database_error");
+      logReading(card, weekStart(new Date()), onDeal, "database_error");
     }
     return card.interpretations;
   }
