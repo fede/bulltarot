@@ -8,6 +8,12 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { Temple } from "./components/tarot/temple";
+import "@fontsource/cormorant-garamond/latin-500.css";
+import "@fontsource/cormorant-garamond/latin-500-italic.css";
+import "@fontsource/cormorant-garamond/latin-600.css";
+import "@fontsource/manrope/latin-500.css";
+import "@fontsource/manrope/latin-600.css";
 import "./app.css";
 
 const manifestHref = `${import.meta.env.BASE_URL}manifest.webmanifest`;
@@ -18,16 +24,6 @@ export const links: Route.LinksFunction = () => [
   { rel: "icon", href: faviconHref, sizes: "any" },
   { rel: "shortcut icon", href: faviconHref },
   { rel: "apple-touch-icon", href: faviconHref },
-  { rel: "preconnect", href: "https://fonts.googleapis.com" },
-  {
-    rel: "preconnect",
-    href: "https://fonts.gstatic.com",
-    crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
-  },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -36,7 +32,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#171124" />
+        <meta name="theme-color" content="#061319" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta
           name="apple-mobile-web-app-status-bar-style"
@@ -74,7 +70,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <Outlet />;
+  return <Temple><Outlet /></Temple>;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

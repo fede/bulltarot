@@ -4,7 +4,8 @@
 
 [BullTarot.com](https://bulltarot.com) is a React Router web app for guided tarot readings.
 
-It lets you choose a spread, focus area, and deck scope, then reveal cards one by one (or all at once) and finish with a full reading summary.
+Start with one card or a past, present and future reading. Custom reading
+lets you choose a spread, focus area and deck. Reveal cards individually or all at once.
 
 ## But Why?
 
@@ -12,9 +13,10 @@ This was just done for fun to test a fully AI developed web including the art an
 
 ## What this project does
 
-- Guided tarot session flow: setup -> reveal -> summary
+- D3-generated celestial dial, star field and animated card table
+- WebGL mist with a static background fallback, reduced motion support and a pause control
 - Supports 5 spread types:
-  - 1-card daily pull
+  - 1-card reading
   - 3-card Past / Present / Future
   - 5-card Decision spread
   - 7-card Horseshoe
@@ -28,7 +30,7 @@ This was just done for fun to test a fully AI developed web including the art an
   - Full deck (78 cards)
 - Randomized draw + random orientation (upright/reversed)
 - Position-aware, focus-aware meaning resolution per drawn card
-- Reading summary view with all revealed cards and meanings
+- Weekly meanings for each revealed card
 - Asset fallback handling if a card image is missing
 
 ## Tech stack
@@ -40,7 +42,25 @@ This was just done for fun to test a fully AI developed web including the art an
 - Vite
 - Vitest + Testing Library
 
+## Weekly readings
+
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` on the server.
+`OPENAI_MODEL` must support structured outputs. For `npm run start` outside
+Docker, export the variables in the server environment.
+
+Revealing a card (including via Reveal All) checks SQLite for
+the card ID and current Monday's UTC date. The first miss generates all six
+focus/orientation combinations in one OpenAI request. Concurrent reveals
+share the request within the server process. Direct card links use cached
+content without triggering generation. Missing credentials or failures
+use the built-in meanings without caching them, so later reveals can retry.
+
+Use the Node server for weekly readings. GitHub Pages only serves static assets
+and cannot run the API or persist the database.
+
 ## Local development
+
+Use Node.js 24. SQLite defaults to `./bulltarot.sqlite` (override with `SQLITE_PATH`).
 
 Install dependencies:
 
@@ -80,29 +100,38 @@ Run:
 npm run start
 ```
 
-## GitHub Pages (static)
+## VPS deployment (Kamal)
 
-This project is configured for static deployment to GitHub Pages using the workflow in `.github/workflows/deploy-pages.yml`.
+`.github/workflows/deploy.yml` tests the app, pushes `ghcr.io/fede/bulltarot`
+and deploys to the shared VPS using Kamal 2.12 and HTTPS on `bulltarot.com`.
+The `bulltarot-data` Docker volume persists `/data/bulltarot.sqlite` across releases.
+The app initializes SQLite itself on the VPS. `/readyz` checks SQLite without calling OpenAI.
 
-How it works:
-
-- Builds on pushes to `main` (or manual run).
-- Uses root-relative paths (`/`) for assets, which is ideal when serving from a custom domain.
-- Publishes `build/client` as the Pages artifact.
-- Includes a custom static `404.html` with a floating card image at `public/cards/404.webp`.
-
-One-time repository setup:
-
-1. Go to **Settings -> Pages**.
-2. Set **Source** to **GitHub Actions**.
+1. Configure the GitHub `production` environment with variables `VPS_HOST`,
+   `VPS_SSH_USER`, `VPS_KNOWN_HOSTS` (same as the other VPS projects) and
+   optionally `OPENAI_MODEL`. Add secrets `VPS_SSH_PRIVATE_KEY` and `OPENAI_API_KEY`.
+   GHCR uses the workflow's `GITHUB_TOKEN`.
+2. Point `bulltarot.com` at the VPS instead of GitHub Pages. Ensure HTTP and
+   HTTPS reach Kamal Proxy for certificate issuance.
+3. For initial setup, run **Actions → Deploy production → Run workflow** on
+   `main` with **First deployment** checked. Pushes to `main` run `kamal deploy`.
+4. Verify `https://bulltarot.com/readyz` returns `ok`, then disable the old
+   GitHub Pages site in repository settings.
 
 ## Docker
 
 Build and run with Docker:
 
 ```bash
-docker build -t bulltarot .
-docker run -p 3000:3000 bulltarot
+docker compose up --build -d
+```
+
+Open http://localhost:3000. The `sqlite` container initializes WAL mode
+and exits successfully. SQLite is embedded, so the app opens the same file
+directly on the persistent `readings` volume. Inspect the cache with:
+
+```bash
+docker compose run --rm sqlite 'SELECT card_id, week_start FROM weekly_cards;'
 ```
 
 ## Notes

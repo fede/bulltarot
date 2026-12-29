@@ -18,6 +18,7 @@ export type TarotSessionCard = Readonly<{
   name: string;
   orientation: DrawnCard["orientation"];
   positionLabel: string;
+  focus: TarotFocus;
   resolvedMeaning: string;
 }>;
 
@@ -89,6 +90,7 @@ export function useTarotSession() {
         name: card.name,
         orientation: drawnCard.orientation,
         positionLabel: positions[index],
+        focus,
         resolvedMeaning: resolveMeaning({
           card: card.interpretations,
           orientation: drawnCard.orientation,

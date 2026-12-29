@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TAROT_CARDS } from "~/data/cards";
 import * as tarotEngine from "~/lib/tarot/engine";
@@ -7,10 +7,6 @@ import * as tarotEngine from "~/lib/tarot/engine";
 import { useTarotSession } from "./use-tarot-session";
 
 describe("useTarotSession", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });

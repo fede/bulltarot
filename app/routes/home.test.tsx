@@ -1,26 +1,37 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as tarotContent from "~/lib/tarot/content";
 import Home from "./home";
 
 describe("Home route", () => {
-  it("shows begin screen first", () => {
+  beforeEach(() => {
+    const fields = { general: "Weekly insight", love: "Love", career: "Career" };
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ upright: fields, reversed: fields }),
+    ));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers three choices and starts a three-card reading in one click", () => {
     render(<Home />);
 
     expect(
-      screen.getByRole("heading", { name: "BullTarot" }),
+      screen.getByRole("heading", { name: /Choose your reading/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Begin" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Past, present & future" }));
+    expect(screen.getAllByRole("button", { name: /Reveal card for/ })).toHaveLength(3);
+    expect(fetch).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "Shuffle & Draw" }),
     ).not.toBeInTheDocument();
   });
 
-  it("moves from setup to guided reveal after begin, selecting options, and start", () => {
+  it("supports custom reading options", () => {
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Begin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom reading" }));
 
     expect(
       screen.getByRole("heading", { name: "Choose your spread" }),
@@ -47,19 +58,10 @@ describe("Home route", () => {
     ).toBeInTheDocument();
   });
 
-  it("reveals a single-card reading and can start a new reading", () => {
+  it("reveals a single-card reading and can start a new reading", async () => {
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Begin" }));
-
-    expect(
-      screen.getByRole("heading", { name: "Choose your spread" }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("radio", { name: /General/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /All cards/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /1-card pull/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle & Draw" }));
+    fireEvent.click(screen.getByRole("button", { name: "Draw one card" }));
 
     expect(
       screen.getByRole("region", { name: "Guided reveal" }),
@@ -68,6 +70,8 @@ describe("Home route", () => {
       screen.getByRole("button", { name: /Reveal card for Insight/i }),
     );
 
+    expect(await screen.findByText("Weekly insight")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
 
     expect(
@@ -75,22 +79,13 @@ describe("Home route", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New Reading" }));
 
-    expect(
-      screen.getByRole("heading", { name: "Choose your spread" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Shuffle & Draw" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Draw one card" })).toBeInTheDocument();
   });
 
-  it("shows fallback text when a reveal card image fails to load", () => {
+  it("shows fallback text when a reveal card image fails to load", async () => {
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Begin" }));
-    fireEvent.click(screen.getByRole("radio", { name: /1-card pull/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /General/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /All cards/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle & Draw" }));
+    fireEvent.click(screen.getByRole("button", { name: "Draw one card" }));
 
     fireEvent.click(
       screen.getByRole("button", { name: /Reveal card for Insight/i }),
@@ -109,6 +104,7 @@ describe("Home route", () => {
     fireEvent.error(revealImage);
 
     expect(screen.getByText("Image unavailable")).toBeInTheDocument();
+    await screen.findByText("Weekly insight");
   });
 
   it("keeps setup visible and shows deck content incomplete error when deck validation fails", () => {
@@ -120,7 +116,7 @@ describe("Home route", () => {
 
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Begin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom reading" }));
     fireEvent.click(screen.getByRole("button", { name: "Shuffle & Draw" }));
 
     expect(
@@ -133,10 +129,10 @@ describe("Home route", () => {
     integritySpy.mockRestore();
   });
 
-  it("reveals celtic cross cards", () => {
+  it("reveals celtic cross cards", async () => {
     render(<Home />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Begin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom reading" }));
 
     expect(
       screen.getByRole("heading", { name: "Choose your spread" }),
@@ -150,7 +146,9 @@ describe("Home route", () => {
       screen.getByRole("region", { name: "Guided reveal" }),
     ).toBeInTheDocument();
 
+    expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reveal All" }));
+    expect(await screen.findAllByText("Weekly insight")).toHaveLength(10);
     expect(
       screen.queryByRole("button", { name: "Reveal All" }),
     ).not.toBeInTheDocument();

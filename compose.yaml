@@ -1,0 +1,24 @@
+services:
+  sqlite:
+    build:
+      context: .
+      target: sqlite
+    volumes:
+      - readings:/data
+
+  app:
+    build: .
+    depends_on:
+      sqlite:
+        condition: service_completed_successfully
+    ports:
+      - "3000:3000"
+    environment:
+      SQLITE_PATH: /data/bulltarot.sqlite
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+    volumes:
+      - readings:/data
+
+volumes:
+  readings:

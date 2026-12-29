@@ -1,0 +1,57 @@
+service: bulltarot
+image: fede/bulltarot
+
+servers:
+  web:
+    hosts:
+      - <%= ENV.fetch("VPS_HOST") %>
+
+ssh:
+  user: <%= ENV.fetch("VPS_SSH_USER") %>
+
+registry:
+  server: ghcr.io
+  username: <%= ENV.fetch("KAMAL_REGISTRY_USERNAME") %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+builder:
+  arch: amd64
+  context: .
+  dockerfile: Dockerfile
+<% if ENV["GITHUB_ACTIONS"] %>
+  cache:
+    type: gha
+    options: mode=max
+<% end %>
+
+proxy:
+  host: bulltarot.com
+  app_port: 3000
+  ssl: true
+  healthcheck:
+    path: /readyz
+    interval: 2
+    timeout: 5
+
+env:
+  clear:
+    HOST: 0.0.0.0
+    PORT: 3000
+    NODE_ENV: production
+    SQLITE_PATH: /data/bulltarot.sqlite
+    OPENAI_MODEL: <%= ENV.fetch("OPENAI_MODEL", "").inspect %>
+  secret:
+    - OPENAI_API_KEY
+
+volumes:
+  - bulltarot-data:/data
+
+deploy_timeout: 90
+readiness_delay: 5
+
+logging:
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3

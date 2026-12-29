@@ -2,11 +2,12 @@ import type { Route } from "./+types/home";
 import { useEffect, useMemo, useState } from "react";
 
 import { RevealStep } from "~/components/tarot/reveal-step";
+import { Fan } from "~/components/tarot/dial";
+import { Mark } from "~/components/tarot/temple";
 import { SetupForm } from "~/components/tarot/setup-form";
 import { useTarotSession } from "~/hooks/use-tarot-session";
 import { trackEvent } from "~/lib/analytics";
 import {
-  getCardBackPath,
   getCardSlugVariant,
   getShareableImagePath,
 } from "~/lib/tarot/content";
@@ -42,7 +43,7 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Home() {
-  const [hasBegun, setHasBegun] = useState(false);
+  const [custom, setCustom] = useState(false);
   const [spread, setSpread] = useState<SpreadType>("single");
   const [focus, setFocus] = useState<TarotFocus>("general");
   const [deckScope, setDeckScope] = useState<DeckScope>("all_cards");
@@ -157,42 +158,42 @@ export default function Home() {
     });
   };
 
-  if (!hasBegun) {
+  function startQuickReading(choice: "single" | "three_card") {
+    setSpread(choice);
+    setFocus("general");
+    setDeckScope("all_cards");
+    trackEvent("tarot_shuffle_draw", {
+      spread: choice,
+      focus: "general",
+      deck_scope: "all_cards",
+    });
+    session.startSession({ spread: choice, focus: "general", deckScope: "all_cards" });
+  }
+
+  if (session.phase === "setup" && !custom) {
     return (
-      <main className="tarot-shell bg-night">
-        <div className="tarot-wrap">
-          <header className="tarot-header">
-            <span className="tarot-kicker">
-              Mystical spread readings by dogs
-            </span>
-            <h1 className="tarot-title">BullTarot</h1>
-            <p className="tarot-subtitle">
-              Center your question, choose a spread, and let the cards fall as
-              they may.
-            </p>
-          </header>
-
-          <div className="tarot-hero-card-wrap" aria-hidden="true">
-            <img
-              className="tarot-hero-card"
-              src={getCardBackPath()}
-              alt=""
-              loading="eager"
-            />
-          </div>
-
-          <button
-            type="button"
-            className="tarot-button"
-            onClick={() => {
-              trackEvent("tarot_begin_clicked", {
-                entrypoint: "home",
-              });
-              setHasBegun(true);
-            }}
-          >
-            Begin
-          </button>
+      <main className="landing">
+        <header>
+          <h1>Choose your<br/> <em>reading</em><span aria-hidden="true">✦</span></h1>
+          <p>Take a breath. Bring a question to mind.</p>
+        </header>
+        <Fan />
+        <div className="tarot-start">
+          {session.setupError && <p role="alert">{session.setupError}</p>}
+          {([
+            ["single", "Draw one card", "A quick insight for today"],
+            ["three", "Past, present & future", "A three-card look at your path"],
+            ["custom", "Custom reading", "Choose your spread, focus and deck"],
+          ] as const).map(([type, label, detail]) => (
+            <button key={type} aria-label={label} onClick={() => type === "custom"
+              ? setCustom(true) : startQuickReading(type === "single" ? "single" : "three_card")}>
+              <Mark type={type}/>
+              <span>{label}<small>{detail}</small></span>
+              <svg width="24" height="18" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M1 9H22M15 2L22 9L15 16"/>
+              </svg>
+            </button>
+          ))}
         </div>
       </main>
     );
@@ -203,13 +204,10 @@ export default function Home() {
       <main className="tarot-shell bg-night">
         <div className="tarot-wrap">
           <header className="tarot-header">
-            <span className="tarot-kicker">
-              Mystical spread readings by dogs
-            </span>
-            <h1 className="tarot-title">BullTarot</h1>
-            <p className="tarot-subtitle">
-              Choose your spread and draw with intention.
-            </p>
+            <button className="tarot-custom" onClick={() => setCustom(false)}>
+              ← Back to quick readings
+            </button>
+            <h1 className="tarot-title">Custom reading</h1>
           </header>
           {session.setupError ? (
             <p role="alert" aria-live="polite" className="tarot-alert">
@@ -250,14 +248,6 @@ export default function Home() {
               session.startSession({ spread, focus, deckScope });
             }}
           />
-          <footer className="tarot-footer">
-            For reflection and entertainment. Trust your intuition above all.
-            Made with ❤️ by{" "}
-            <a href="https://fdrc.sh" className="tarot-footer-link">
-              Fede
-            </a>
-            .
-          </footer>
         </div>
       </main>
     );
@@ -268,10 +258,12 @@ export default function Home() {
       <main className="tarot-shell bg-night">
         <div className="tarot-wrap">
           <header className="tarot-header">
-            <h1 className="tarot-title">BullTarot</h1>
+            <h1 className="tarot-title">
+              {spread === "single" ? "Your card" : spread === "three_card" ? "Past, present & future" : SPREADS[spread].label}
+            </h1>
           </header>
           <RevealStep
-            title="Tap each card to unveil it."
+            title={allRevealed ? undefined : "Tap a card to reveal its meaning"}
             cards={session.cards}
             revealedCards={revealedCards}
             onRevealCard={revealCard}
@@ -291,18 +283,10 @@ export default function Home() {
                 revealed_cards: revealedCards.filter(Boolean).length,
                 total_cards: session.cards.length,
               });
+              setCustom(false);
               session.restart();
             }}
           />
-          {spread === "single" ? (
-            <footer className="tarot-footer">
-              Bookmark your{" "}
-              <a href="/daily" className="tarot-footer-link underline">
-                daily pull
-              </a>{" "}
-              whenever you need quick guidance.
-            </footer>
-          ) : null}
         </div>
       </main>
     );

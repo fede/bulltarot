@@ -1,0 +1,150 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { TarotCardContent } from "./content";
+import type { CardInterpretations } from "./types";
+
+function weekStart(now: Date) {
+  const monday = new Date(now);
+  monday.setUTCDate(now.getUTCDate() - ((now.getUTCDay() + 6) % 7));
+  return monday.toISOString().slice(0, 10);
+}
+
+const focusSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["general", "love", "career"],
+  properties: {
+    general: { type: "string" },
+    love: { type: "string" },
+    career: { type: "string" },
+  },
+};
+
+async function generate(card: TarotCardContent, week: string, key: string) {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    signal: AbortSignal.timeout(25000),
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+      messages: [{
+        role: "user",
+        content: `Write fresh BullTarot readings for ${card.name} for the week starting ${week}.
+          Give each orientation and focus a distinct, practical reflection in 1-2 short English sentences.
+          You are a bull terrier talking directly to your human. Speak in the first person as the dog in every reading.
+          Think like a dog. Use something you notice, want, or do to give your human one concrete piece of advice.
+          Let your loyalty, curiosity, and stubbornness come through. Keep the traditional card meaning and avoid predictions.
+          Speak in ordinary English. Never imitate dog sounds like "woof", "arf", or "ruff".
+          Voice example: "I bring you my ball when I want to play. Tell them what you want."
+          Vary the openings and situations. Use plain words and simple punctuation.
+          No em dashes, en dashes, ellipses, exclamation marks, emojis, or decorative formatting.
+          Skip introductions, card names, mystical clichés, forced dog puns, and filler.
+          Avoid stock contrasts like "It's not about X, it's about Y" and lists of three for effect.
+          Use these examples for meaning only, not phrasing or punctuation: ${JSON.stringify(card.interpretations)}`,
+      }],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "weekly_card",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["upright", "reversed"],
+            properties: { upright: focusSchema, reversed: focusSchema },
+          },
+        },
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`OpenAI returned ${response.status}`);
+  const choice = (await response.json()).choices?.[0];
+  if (choice?.finish_reason !== "stop" || !choice.message?.content) {
+    throw new Error("Missing OpenAI reading");
+  }
+  const result: CardInterpretations = JSON.parse(choice.message.content);
+  for (const orientation of ["upright", "reversed"] as const) {
+    for (const focus of ["general", "love", "career"] as const) {
+      const text = result?.[orientation]?.[focus];
+      if (typeof text !== "string" || !text.trim()) {
+        throw new Error("Incomplete OpenAI reading");
+      }
+    }
+  }
+  return result;
+}
+
+export function createWeeklyStore(db: DatabaseSync) {
+  db.exec(`
+    PRAGMA busy_timeout = 5000;
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS weekly_cards (
+      card_id INTEGER NOT NULL,
+      week_start TEXT NOT NULL,
+      interpretations TEXT NOT NULL,
+      PRIMARY KEY (card_id, week_start)
+    )
+  `);
+  const select = db.prepare(
+    "SELECT interpretations FROM weekly_cards WHERE card_id = ? AND week_start = ?",
+  );
+  const insert = db.prepare(
+    "INSERT INTO weekly_cards VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+  );
+  const pending = new Map<string, Promise<CardInterpretations>>();
+
+  function read(id: number, week: string): CardInterpretations | null {
+    const row = select.get(id, week);
+    return row ? JSON.parse(String(row.interpretations)) : null;
+  }
+
+  return async (card: TarotCardContent, onReveal: boolean, now = new Date()) => {
+    const week = weekStart(now);
+    const cached = read(card.id, week);
+    const key = process.env.OPENAI_API_KEY;
+    if (cached || !onReveal || !key) return cached ?? card.interpretations;
+
+    const id = `${card.id}:${week}`;
+    const existing = pending.get(id);
+    if (existing) return existing;
+
+    const request = generate(card, week, key)
+      .then((result) => {
+        insert.run(card.id, week, JSON.stringify(result));
+        return read(card.id, week)!;
+      })
+      .finally(() => pending.delete(id));
+    pending.set(id, request);
+    return request;
+  };
+}
+
+function openDatabase() {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  const db = new DatabaseSync(process.env.SQLITE_PATH || "bulltarot.sqlite");
+  try {
+    return { db, store: createWeeklyStore(db) };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+let database: ReturnType<typeof openDatabase> | undefined;
+
+export function checkDatabase() {
+  database ??= openDatabase();
+  database.db.prepare("SELECT 1 FROM weekly_cards LIMIT 1").get();
+}
+
+export async function weeklyMeanings(card: TarotCardContent, onReveal: boolean) {
+  try {
+    database ??= openDatabase();
+    return await database.store(card, onReveal);
+  } catch (error) {
+    console.error("Weekly reading unavailable for card", card.id, error);
+    return card.interpretations;
+  }
+}

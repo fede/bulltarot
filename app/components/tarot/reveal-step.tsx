@@ -1,7 +1,39 @@
-import { useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { pointRadial, range, scaleLinear } from "d3";
+import { Dial } from "./dial";
 
 import type { TarotSessionCard } from "~/hooks/use-tarot-session";
 import { getCardBackPath, getImagePath } from "~/lib/tarot/content";
+import type { CardInterpretations } from "~/lib/tarot/types";
+
+function WeeklyMeaning({ card }: { card: TarotSessionCard }) {
+  const [meaning, setMeaning] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(
+          `${import.meta.env.BASE_URL}api/cards/${card.cardId}/weekly`,
+          { method: "POST", signal: controller.signal },
+        );
+        if (!response.ok) throw new Error("Reading unavailable");
+        const readings: CardInterpretations = await response.json();
+        setMeaning(readings[card.orientation][card.focus] || card.resolvedMeaning);
+      } catch {
+        if (!controller.signal.aborted) setMeaning(card.resolvedMeaning);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [card]);
+
+  return (
+    <p className="tarot-card-meaning" aria-live="polite">
+      {meaning ?? "Sniffing out this week’s reading…"}
+    </p>
+  );
+}
 
 type RevealStepProps = Readonly<{
   cards: TarotSessionCard[];
@@ -12,8 +44,12 @@ type RevealStepProps = Readonly<{
   allRevealed: boolean;
   onRestart: () => void;
   title?: string;
-  cta?: boolean;
 }>;
+
+const rays = range(40).map(i => {
+  const [x, y] = pointRadial(i * Math.PI / 20, 85 + (i * 47) % 46);
+  return <circle key={i} cx={x} cy={y*1.35} r={i%3 + .7} />;
+});
 
 export function RevealStep({
   cards,
@@ -24,9 +60,9 @@ export function RevealStep({
   allRevealed,
   onRestart,
   title,
-  cta = true,
 }: RevealStepProps) {
   const [missingFrontIds, setMissingFrontIds] = useState<number[]>([]);
+  const offset = scaleLinear([0, cards.length - 1], [-1, 1]);
 
   const flagMissingFront = (cardId: number): void => {
     setMissingFrontIds((previous) =>
@@ -36,7 +72,8 @@ export function RevealStep({
 
   return (
     <section aria-label="Guided reveal" className="tarot-reveal">
-      {title ? <h2 className="tarot-section-title">{title}</h2> : null}
+      <Dial />
+      <p className="instruction">{title}</p>
 
       <div
         className={`tarot-table-grid tarot-table-grid-${Math.min(cards.length, 10)}`}
@@ -49,6 +86,11 @@ export function RevealStep({
             <div
               key={`${card.positionLabel}-${card.cardId}`}
               className="tarot-table-slot"
+              style={{
+                "--deal": `${offset(index) * -112}%`,
+                "--tilt": `${cards.length === 3 ? offset(index) * 5 : 0}deg`,
+                "--delay": `${index * 65}ms`,
+              } as CSSProperties}
             >
               <p className="tarot-position-label">{card.positionLabel}</p>
 
@@ -62,6 +104,9 @@ export function RevealStep({
                 }
                 onClick={() => onRevealCard(index)}
               >
+                {revealed && (
+                  <svg className="burst" viewBox="-100 -150 200 300" aria-hidden="true">{rays}</svg>
+                )}
                 <span className="tarot-flip-inner">
                   <span className="tarot-face tarot-face-back">
                     <img
@@ -88,38 +133,33 @@ export function RevealStep({
 
               {revealed ? (
                 <article className="tarot-slot-reading tarot-card">
+                  <span className="reading-position">{card.positionLabel}</span>
                   <p className="tarot-card-name">{card.name}</p>
                   {card.orientation === "reversed" ? (
                     <span className="tarot-reversed-badge">Reversed</span>
                   ) : null}
-                  <p className="tarot-card-meaning">{card.resolvedMeaning}</p>
+                  <WeeklyMeaning card={card} />
                 </article>
               ) : null}
             </div>
           );
         })}
       </div>
-      {cta && (
-        <div className="tarot-action-row">
-          {!allRevealed ? (
-            <button
-              type="button"
-              className="tarot-button"
-              onClick={onRevealAll}
-            >
-              Reveal All
-            </button>
-          ) : null}
-          {onShare ? (
-            <button type="button" className="tarot-button" onClick={onShare}>
-              Share
-            </button>
-          ) : null}
-          <button type="button" className="tarot-button" onClick={onRestart}>
-            New Reading
+      <div className="tarot-action-row">
+        {!allRevealed ? (
+          <button type="button" className="tarot-button" onClick={onRevealAll}>
+            Reveal All
           </button>
-        </div>
-      )}
+        ) : null}
+        {onShare ? (
+          <button type="button" className="tarot-button" onClick={onShare}>
+            Share
+          </button>
+        ) : null}
+        <button type="button" className="tarot-button" onClick={onRestart}>
+          New Reading
+        </button>
+      </div>
     </section>
   );
 }

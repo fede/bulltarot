@@ -1,20 +1,22 @@
 import { Link } from "react-router";
 
 import {
-  getCardSlugVariant,
   getImagePath,
   getNotFoundCardPath,
   resolveCardSlug,
 } from "~/lib/tarot/content";
+import { weeklyMeanings } from "~/lib/tarot/weekly.server";
 
 import type { Route } from "./+types/card";
 
-export function loader({ params }: Route.LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const slug = params.slug ?? "";
   const resolved = resolveCardSlug(slug);
 
   return {
-    card: resolved?.card ?? null,
+    card: resolved
+      ? { ...resolved.card, interpretations: await weeklyMeanings(resolved.card, false) }
+      : null,
     orientation: resolved?.orientation ?? null,
   };
 }

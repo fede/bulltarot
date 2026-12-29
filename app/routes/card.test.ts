@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { loader } from "./card";
 
 describe("card route loader", () => {
+  vi.stubEnv("SQLITE_PATH", ":memory:");
+  afterAll(() => vi.unstubAllEnvs());
   it("returns the matching card for a valid slug", async () => {
     const response = await loader({
       params: {
