@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { pointRadial, range, scaleLinear } from "d3";
+import { useFetcher } from "react-router";
 import { Dial } from "./dial";
 
 import type { TarotSessionCard } from "~/hooks/use-tarot-session";
@@ -7,30 +8,15 @@ import { getCardBackPath, getImagePath } from "~/lib/tarot/content";
 import type { CardInterpretations } from "~/lib/tarot/types";
 
 function WeeklyMeaning({ card }: { card: TarotSessionCard }) {
-  const [meaning, setMeaning] = useState<string | null>(null);
+  const { load, data } = useFetcher<CardInterpretations>();
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch(
-          `${import.meta.env.BASE_URL}api/cards/${card.cardId}/weekly`,
-          { method: "POST", signal: controller.signal },
-        );
-        if (!response.ok) throw new Error("Reading unavailable");
-        const readings: CardInterpretations = await response.json();
-        setMeaning(readings[card.orientation][card.focus] || card.resolvedMeaning);
-      } catch {
-        if (!controller.signal.aborted) setMeaning(card.resolvedMeaning);
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [card]);
+    void load(`/api/cards/${card.cardId}/weekly`);
+  }, [card.cardId, load]);
 
   return (
     <p className="tarot-card-meaning" aria-live="polite">
-      {meaning ?? "Sniffing out this week’s reading…"}
+      {data ? data[card.orientation][card.focus] : "Sniffing out this week’s reading…"}
     </p>
   );
 }

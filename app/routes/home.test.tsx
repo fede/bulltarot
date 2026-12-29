@@ -1,15 +1,27 @@
+import { transferableAbortController } from "node:util";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as tarotContent from "~/lib/tarot/content";
-import Home from "./home";
+import HomeRoute from "./home";
+
+const weekly = vi.fn(({ request }: { request: Request }) => {
+  expect(request.method).toBe("GET");
+  const fields = { general: "Weekly insight", love: "Love", career: "Career" };
+  return { upright: fields, reversed: fields };
+});
+
+const Home = createRoutesStub([
+  { path: "/", Component: HomeRoute },
+  { path: "/api/cards/:id/weekly", loader: weekly },
+]);
 
 describe("Home route", () => {
   beforeEach(() => {
-    const fields = { general: "Weekly insight", love: "Love", career: "Career" };
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      Response.json({ upright: fields, reversed: fields }),
-    ));
+    // React Router uses Node's Request, which rejects jsdom's AbortSignal.
+    vi.stubGlobal("AbortController", transferableAbortController().constructor);
+    weekly.mockClear();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -22,7 +34,7 @@ describe("Home route", () => {
     expect(screen.getAllByRole("button")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Past, present & future" }));
     expect(screen.getAllByRole("button", { name: /Reveal card for/ })).toHaveLength(3);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(weekly).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "Shuffle & Draw" }),
     ).not.toBeInTheDocument();
@@ -71,7 +83,7 @@ describe("Home route", () => {
     );
 
     expect(await screen.findByText("Weekly insight")).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(weekly).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
 
     expect(
@@ -146,7 +158,7 @@ describe("Home route", () => {
       screen.getByRole("region", { name: "Guided reveal" }),
     ).toBeInTheDocument();
 
-    expect(fetch).not.toHaveBeenCalled();
+    expect(weekly).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reveal All" }));
     expect(await screen.findAllByText("Weekly insight")).toHaveLength(10);
     expect(

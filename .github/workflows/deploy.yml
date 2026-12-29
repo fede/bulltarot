@@ -43,7 +43,7 @@ jobs:
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 "$base/readyz" | grep -Fx ok
           docker exec bulltarot-check test -s /data/bulltarot.sqlite
           curl -fsS "$base/" | grep 'BullTarot' >/dev/null
-          curl -fsS -X POST "$base/api/cards/0/weekly" | jq -e '.upright.general and .reversed.career'
+          curl -fsS "$base/api/cards/0/weekly" | jq -e '.upright.general and .reversed.career'
 
   deploy:
     needs: checks
