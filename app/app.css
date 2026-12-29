@@ -223,7 +223,7 @@ dialog p { color: var(--muted); margin: 1rem 0; line-height: 1.7; }
   margin: .7rem 0;
   transition: transform .6s;
 }
-.tarot-flip-card:not(.is-revealed):hover { transform: translateY(-10px) scale(1.035); }
+.tarot-flip-card:enabled:hover { transform: translateY(-10px) scale(1.035); }
 .tarot-flip-card.is-revealed { transform: none; cursor: default; }
 .tarot-flip-inner {
   position: relative;
@@ -244,12 +244,43 @@ dialog p { color: var(--muted); margin: 1rem 0; line-height: 1.7; }
   background: #112128;
 }
 .tarot-face-front { transform: rotateY(180deg); }
+.tarot-flip-card[aria-busy=true] {
+  cursor: progress;
+  z-index: 1;
+}
+.tarot-flip-card[aria-busy=true] .tarot-flip-inner {
+  animation: summon 2.8s ease-in-out infinite;
+}
+@keyframes summon {
+  0%, 100% { translate: 0 -1%; rotate: 0 1 0 -5deg; scale: 1.02; }
+  25% { translate: 0 -5%; rotate: 1 2 .4 12deg; scale: 1.065; }
+  50% { translate: 0 -2%; rotate: 1 0 0 -5deg; scale: 1.04; }
+  75% { translate: 0 -5%; rotate: -1 2 .4 -12deg; scale: 1.065; }
+}
 .tarot-flip-card[aria-busy=true] .tarot-face-back {
   outline: 2px solid var(--gold);
-  animation: gathering 1.2s ease-in-out infinite alternate;
+  animation: gathering 1.4s ease-in-out infinite;
 }
 @keyframes gathering {
-  to { box-shadow: 0 0 44px #ffd68aad; filter: brightness(1.35); }
+  0%, 100% { box-shadow: 0 0 25px #60dfd688; }
+  50% { box-shadow: 0 0 18px #ffda84cc, 0 0 54px #ffc56588; filter: brightness(1.3); }
+}
+.gathering-light {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  transform: translateZ(2px);
+  color: #ffe4a0;
+  fill: currentColor;
+  filter: drop-shadow(0 0 4px #ffb137);
+  pointer-events: none;
+}
+.seal { animation: orbit 6s linear infinite; }
+.wisp { animation: drift-up 1.9s ease-in-out infinite; }
+@keyframes drift-up {
+  from { transform: translateY(28px) scale(.2); opacity: 0; }
+  45% { opacity: 1; }
+  to { transform: translateY(-72px) scale(1.2); opacity: 0; }
 }
 .tarot-face::after {
   content: ""; position: absolute; inset: 0;
@@ -260,6 +291,9 @@ dialog p { color: var(--muted); margin: 1rem 0; line-height: 1.7; }
   animation: sheen 1.2s ease-out both;
 }
 @keyframes sheen { to { transform: translateX(150%); } }
+.tarot-flip-card[aria-busy=true] .tarot-face-back::after {
+  animation: sheen 2.8s ease-in-out infinite;
+}
 .burst {
   position: absolute;
   inset: 0;

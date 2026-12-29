@@ -40,6 +40,28 @@ const rays = range(40).map(i => {
   return <circle key={i} cx={x} cy={y*1.35} r={i%3 + .7} />;
 });
 
+function GatheringLight() {
+  return (
+    <svg className="gathering-light" viewBox="-100 -150 200 300" aria-hidden="true">
+      <g className="seal">
+        <circle r="49" fill="none" stroke="currentColor" strokeDasharray="1 5.414" />
+        {range(8).map(i => (
+          <g key={i} transform={`rotate(${i * 45})`}>
+            <path d="M-14 -43 Q0 -48 14 -43" fill="none" stroke="currentColor" />
+            <path d="M0 -55 Q1 -46 5 -45 Q1 -44 0 -35 Q-1 -44 -5 -45 Q-1 -46 0 -55" />
+          </g>
+        ))}
+      </g>
+      {range(16).map(i => (
+        <g key={i} transform={`translate(${(i % 2 ? 1 : -1) * (89 + i % 5 * 5)} ${129 - (i * 83) % 205})`}>
+          <path className="wisp" style={{ animationDelay: `${-i * .37}s` }}
+            d="M0 -9 Q1 -1 5 0 Q1 1 0 9 Q-1 1 -5 0 Q-1 -1 0 -9" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export function RevealStep({
   cards,
   revealedCards,
@@ -56,6 +78,7 @@ export function RevealStep({
     setMeanings(previous => ({ ...previous, [id]: meaning }));
   }, []);
   const offset = scaleLinear([0, cards.length - 1], [-1, 1]);
+  const preparing = cards.some((card, i) => revealedCards[i] && !meanings[card.cardId]);
 
   const flagMissingFront = (cardId: number): void => {
     setMissingFrontIds((previous) =>
@@ -66,7 +89,7 @@ export function RevealStep({
   return (
     <section aria-label="Guided reveal" className="tarot-reveal">
       <Dial />
-      <p className="instruction">{title}</p>
+      <p className="instruction" role="status">{preparing ? "Gathering your reading…" : title}</p>
 
       <div
         className={`tarot-table-grid tarot-table-grid-${Math.min(cards.length, 10)}`}
@@ -99,12 +122,14 @@ export function RevealStep({
                     ? `${card.name}${card.orientation === "reversed" ? ", reversed" : ""}`
                     : pending ? `Preparing reading for ${card.positionLabel}` : `Reveal card for ${card.positionLabel}`
                 }
+                disabled={!!revealedCards[index]}
                 onClick={() => onRevealCard(index)}
               >
                 {revealed && (
                   <svg className="burst" viewBox="-100 -150 200 300" aria-hidden="true">{rays}</svg>
                 )}
                 <span className="tarot-flip-inner">
+                  {pending && <GatheringLight />}
                   <span className="tarot-face tarot-face-back">
                     <img
                       className="tarot-card-image"
